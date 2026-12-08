@@ -30,7 +30,7 @@
   });
 
   function mailto(subject, body) {
-    return 'mailto:' + (RS.email || 'james@renaissancestudio.io') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body || '');
+    return 'mailto:' + (RS.email || 'support@renaissancestudio.io') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body || '');
   }
 
   function post(path, data) {
@@ -92,6 +92,108 @@
     });
   });
 
+  // ---------- v2: VSL players (lazy, muted preview in view, click for sound) ----------
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var saveData = navigator.connection && navigator.connection.saveData;
+  function vslLoad(v) { if (!v.src && v.getAttribute('data-src')) { v.src = v.getAttribute('data-src'); } }
+  $$('[data-vsl]').forEach(function (fig) {
+    var v = fig.querySelector('video'), btn = fig.querySelector('.vsl-play');
+    if (!v || !btn) return;
+    btn.addEventListener('click', function () {
+      vslLoad(v);
+      fig.classList.remove('previewing'); fig.classList.add('playing');
+      v.loop = false; v.muted = false; v.controls = true; v.currentTime = 0;
+      var t = v.textTracks && v.textTracks[0]; if (t) t.mode = 'hidden';
+      var pr = v.play(); if (pr && pr.catch) pr.catch(function () {});
+      v.focus();
+    });
+    if (reduce || saveData || !('IntersectionObserver' in window)) return;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (fig.classList.contains('playing')) return;
+        if (e.isIntersecting) { vslLoad(v); v.muted = true; var pr = v.play(); if (pr && pr.then) pr.then(function () { fig.classList.add('previewing'); }).catch(function () {}); }
+        else if (!v.paused) v.pause();
+      });
+    }, { threshold: 0.45 });
+    io.observe(fig);
+  });
+
+  // ---------- v2: before/after sliders ----------
+  $$('[data-ba]').forEach(function (ba) {
+    var r = ba.querySelector('input[type=range]');
+    if (!r) return;
+    var set = function () { ba.style.setProperty('--pos', r.value + '%'); };
+    r.addEventListener('input', set); set();
+  });
+
+  // ---------- v2: tabs ----------
+  $$('[role=tablist]').forEach(function (list) {
+    var tabs = $$('[role=tab]', list);
+    function sel(t, focus) {
+      tabs.forEach(function (x) {
+        var on = x === t; x.setAttribute('aria-selected', on ? 'true' : 'false'); x.tabIndex = on ? 0 : -1;
+        var pane = document.getElementById(x.getAttribute('aria-controls')); if (pane) pane.hidden = !on;
+      });
+      if (focus) t.focus();
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { sel(t); });
+      t.addEventListener('keydown', function (e) {
+        var k = e.key, n = null;
+        if (k === 'ArrowRight') n = tabs[(i + 1) % tabs.length]; else if (k === 'ArrowLeft') n = tabs[(i - 1 + tabs.length) % tabs.length];
+        else if (k === 'Home') n = tabs[0]; else if (k === 'End') n = tabs[tabs.length - 1];
+        if (n) { e.preventDefault(); sel(n, true); }
+      });
+    });
+  });
+
+  // ---------- v2: ROI calculator ----------
+  var roi = $('[data-roi]');
+  if (roi) {
+    var fmt = function (n) { return '$' + Math.round(n).toLocaleString('en-US'); };
+    var fee = Number(roi.getAttribute('data-fee')) || 297;
+    var calc = function () {
+      var calls = Number(roi.calls.value), job = Number(roi.job.value), close = Number(roi.close.value);
+      var month = calls * 4.33 * (close / 100) * job;
+      $('[data-o=calls]', roi).textContent = calls;
+      $('[data-o=job]', roi).textContent = fmt(job);
+      $('[data-o=close]', roi).textContent = close + '%';
+      var out = roi.closest('.roi');
+      $('[data-r=month]', out).textContent = fmt(month);
+      $('[data-r=year]', out).textContent = fmt(month * 12);
+      var be = Math.max(1, Math.ceil(fee / job));
+      $('[data-r=be]', out).textContent = be + (be > 1 ? ' jobs' : ' job');
+      $$('input[type=range]', roi).forEach(function (r) { r.style.setProperty('--fill', ((r.value - r.min) / (r.max - r.min) * 100) + '%'); });
+    };
+    $$('input', roi).forEach(function (i) { i.addEventListener('input', calc); });
+    calc();
+  }
+
+  // ---------- v2: testimonials from HQ (hidden unless real, approved ones exist) ----------
+  $$('[data-testimonials]').forEach(function (sec) {
+    var src = sec.getAttribute('data-src'), offer = sec.getAttribute('data-offer');
+    if (!src || !window.fetch) return;
+    fetch(src + (offer ? '?offer=' + encodeURIComponent(offer) : '')).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
+      var list = (d && (d.testimonials || d.items || d)) || [];
+      if (!Array.isArray(list)) return;
+      list = list.filter(function (t) { return t && (t.quote || t.text); }).slice(0, 6);
+      if (!list.length) return;
+      var box = sec.querySelector('.tms');
+      list.forEach(function (t) {
+        var c = document.createElement('figure'); c.className = 'tm';
+        var stars = Number(t.rating || t.stars || 0);
+        if (stars >= 1 && stars <= 5) { var s = document.createElement('div'); s.className = 'stars'; s.setAttribute('aria-label', stars + ' out of 5 stars'); s.textContent = '\u2605\u2605\u2605\u2605\u2605'.slice(0, stars); c.appendChild(s); }
+        var q = document.createElement('blockquote'); q.textContent = '\u201c' + (t.quote || t.text) + '\u201d'; c.appendChild(q);
+        var f = document.createElement('figcaption');
+        var nm = document.createElement('b'); nm.textContent = t.name || t.author || 'Customer'; f.appendChild(nm);
+        var biz = [t.business || t.company, t.city || t.location].filter(Boolean).join(', ');
+        if (biz) { var sp = document.createElement('span'); sp.textContent = biz; f.appendChild(sp); }
+        c.appendChild(f); box.appendChild(c);
+      });
+      sec.hidden = false;
+    }).catch(function () {});
+  });
+
   // Welcome page
   var w = $('#welcome');
   if (w) {
@@ -112,7 +214,7 @@
       if (RS.intake && session) {
         btn.href = RS.intake.replace('{session}', encodeURIComponent(session)).replace('{offer}', encodeURIComponent(offer));
       } else if (RS.intake && !session) {
-        btn.href = mailto('Intake form link', 'Hi James, I just checked out' + (offer ? ' for ' + (names[offer] || offer) : '') + ' and need my intake form link.');
+        btn.href = mailto('Intake form link', 'Hi, I just checked out' + (offer ? ' for ' + (names[offer] || offer) : '') + ' and need my intake form link.');
       }
     }
   }

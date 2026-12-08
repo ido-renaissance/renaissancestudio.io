@@ -1,5 +1,8 @@
 User-agent: *
-Disallow: /checkout.html
+Allow: /
+Disallow: /welcome/
 Disallow: /start/
+Disallow: /checkout.html
 Disallow: /examples/
+
 Sitemap: https://renaissancestudio.io/sitemap.xml
